@@ -130,7 +130,7 @@ Następnie generuje plan dnia minimalizujący
 | Frontend | React, TypeScript |
 | UI | Tailwind CSS |
 | Backend | C#, ASP.NET Core |
-| Optimization Engine | Python, Google OR-Tools |
+| Optimization Engine | Python, FastAPI, Google OR-Tools |
 | Scientific Computing | NumPy, SciPy, Pandas |
 | Database | PostgreSQL |
 | Spatial Database | PostGIS |
@@ -150,31 +150,94 @@ rozszerzenia, a nie wymagania podstawowego MVP.
 
 ## System Architecture
 
-Projekt zakłada zastosowanie modularnego monolitu
-z wydzielonym komponentem obliczeniowym.
+Projekt zakłada modularny monolit ASP.NET Core oraz wydzielony,
+bezstanowy komponent obliczeniowy w Pythonie. Backend pozostaje
+właścicielem logiki biznesowej, autoryzacji i trwałego stanu aplikacji.
+Diagram przedstawia planowaną architekturę logiczną i komunikację,
+a nie zależności kodu źródłowego.
 
 ```mermaid
 flowchart TD
-    U[Student] --> F[React Frontend]
+    U[Student] --> F[React / TypeScript]
     B[Business Partner] --> F
 
-    F --> API[ASP.NET Core API]
+    subgraph BE["ASP.NET Core — Modular Monolith"]
+        API["REST API / Authentication / Authorization"]
+        O["Application Layer / Optimization Orchestrator"]
+        subgraph MOD["Business Modules"]
+            C[OptiCost]
+            M[OptiMatch]
+            S[OptiSchedule]
+            P[OptiMap]
+            K[OptiBasket]
+            R[OptiRoute]
+        end
+        I["Infrastructure / Integration Adapters"]
+        E["Data Ingestion / Validation / Normalization"]
+        API --> O
+        O --> C & M & S & P & K & R
+        MOD --> I
+        E --> I
+    end
 
-    API --> C[OptiCost]
-    API --> M[OptiMatch]
-    API --> S[OptiSchedule]
-    API --> P[OptiMap and OptiBasket]
-
-    C --> O[Optimization Engine]
-    M --> O
-    S --> O
-    P --> O
-
-    O --> PY[Python and OR-Tools]
-
-    API --> DB[(PostgreSQL and PostGIS)]
-    API --> EXT[External Data Sources]
+    F -->|HTTPS| API
+    O -->|"Optimization request / result (REST + JSON)"| PY["Python / FastAPI / OR-Tools"]
+    I -->|"EF Core / SQL / spatial queries"| DB[("PostgreSQL + PostGIS")]
+    I -->|"Travel time / distance matrix"| RP["Routing Provider / OSRM or Valhalla"]
+    EXT["External data / menus / prices / transit"] --> E
 ```
+
+### Component Responsibilities
+
+| Component | Responsibility |
+|-----------|----------------|
+| API | Walidacja żądań, uwierzytelnianie i autoryzacja, obsługa przypadków użycia |
+| OptiCost | Wycena kosztów pieniężnych, czasu i niedogodności |
+| OptiMatch | Dostępność usług, dopuszczalne dopasowania i rezerwacje |
+| OptiSchedule | Ograniczenia czasowe, preferencje i harmonogram |
+| OptiMap | Wyszukiwanie i prezentacja danych przestrzennych |
+| OptiBasket | Produkty, ceny i dopuszczalne warianty koszyka |
+| OptiRoute | Macierze czasów, odległości i kosztów podróży |
+| Optimization Orchestrator | Zebranie danych, zbudowanie wspólnego problemu optymalizacyjnego i walidacja wyniku |
+| Optimization Engine | Rozwiązywanie problemu matematycznego bez dostępu do bazy aplikacji |
+| Integration Adapters | Komunikacja z dostawcami routingu i źródłami danych |
+| Data Ingestion | Walidacja, normalizacja, deduplikacja oraz oznaczanie źródła i aktualności danych |
+
+OptiScan i OptiAnalytics pozostają planowanymi rozszerzeniami.
+OptiScan będzie zasilać proces pozyskiwania danych, a OptiAnalytics
+korzystać z kontrolowanych odczytów danych analitycznych.
+
+### Optimization Workflow
+
+1. Użytkownik przesyła potrzeby, budżet, preferencje i ograniczenia czasowe.
+2. Orchestrator pobiera przez jawne interfejsy modułów ceny, dostępność,
+   koszty, lokalizacje i macierz podróży.
+3. Backend tworzy wersjonowany kontrakt problemu optymalizacyjnego
+   i przesyła go do silnika Python przez wewnętrzne REST API.
+4. Silnik zwraca rozwiązanie, wartość funkcji celu, status solvera
+   (np. optimal, feasible, infeasible lub unknown) oraz diagnostykę.
+5. Backend weryfikuje ograniczenia i aktualność danych, a następnie
+   przedstawia plan użytkownikowi. Rezerwacje wymagają osobnego
+   potwierdzenia i transakcyjnej ponownej kontroli dostępności.
+
+### Architectural Boundaries
+
+- Moduły komunikują się przez jawne kontrakty; bez cyklicznych zależności.
+- Orchestrator koordynuje moduły, ale nie przejmuje ich reguł biznesowych.
+- Silnik Python nie odczytuje ani nie zapisuje bezpośrednio danych w PostgreSQL.
+- Zewnętrzne źródła nie zapisują bezpośrednio do bazy: dane przechodzą
+  przez adaptery, walidację i normalizację.
+- Backend utrzymuje transakcje i ograniczenia unikalności rezerwacji.
+- Komunikacja z solverem ma ograniczony czas wykonania; wynik wykonalny
+  nie jest automatycznie uznawany za optimum.
+- Kwoty pieniężne i wartości funkcji celu są jawnie rozróżniane.
+  Wartość czasu nie zastępuje rzeczywistego ograniczenia budżetowego.
+
+Na etapie MVP komunikacja z solverem będzie synchroniczna (REST + JSON)
+z limitem czasu i kontrolą rozmiaru problemu. Kolejka zadań oraz
+oddzielne usługi są opcjonalnym rozszerzeniem po pomiarach obciążenia.
+OR-Tools dla C# stanowi alternatywę, jeśli utrzymywanie dwóch środowisk
+uruchomieniowych okaże się nieuzasadnione.
 
 ## Software Engineering Principles
 
@@ -374,7 +437,7 @@ of limited financial and time resources.
 
 ## License
 
-To be determined.
+MIT — see [LICENSE](LICENSE).
 
 ---
 
