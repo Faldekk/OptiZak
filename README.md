@@ -435,10 +435,5 @@ of limited financial and time resources.
 - GitHub: https://github.com/Faldekk
 - Portfolio: https://faldekk.github.io/Portfolio
 
-## License
-
-MIT — see [LICENSE](LICENSE).
-
 ---
-
 **OptiŻak — Economics meets Software Engineering.**
